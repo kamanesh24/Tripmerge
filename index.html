@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mergeboard — Trip → TRM Consolidation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg: #14171c;
+    --panel: #1b1f27;
+    --panel-alt: #232833;
+    --border: #2c323d;
+    --border-soft: #232833;
+    --text: #e9ebee;
+    --text-dim: #8a93a3;
+    --text-faint: #5b6472;
+    --accent: #f5a623;
+    --accent-dim: #b97d1d;
+    --accent-soft: rgba(245,166,35,0.12);
+    --success: #4fd1b0;
+    --success-soft: rgba(79,209,176,0.12);
+    --danger: #e8574a;
+    --danger-soft: rgba(232,87,74,0.12);
+    --radius: 10px;
+    --font-display: 'Oswald', sans-serif;
+    --font-body: 'Inter', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+  }
+  *{ box-sizing: border-box; }
+  body{
+    margin:0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before{
+    content: "";
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border-soft) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border-soft) 1px, transparent 1px);
+    background-size: 48px 48px;
+    opacity: 0.35;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .wrap{ position: relative; z-index: 1; max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; }
+
+  header.top{ display:flex; align-items:flex-start; justify-content:space-between; gap: 24px; margin-bottom: 36px; flex-wrap: wrap; }
+  .brand{ display:flex; align-items:center; gap: 14px; }
+  .glyph{ width: 40px; height: 40px; flex-shrink: 0; }
+  .brand h1{
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 26px;
+    letter-spacing: 0.02em;
+    margin: 0;
+    text-transform: uppercase;
+  }
+  .brand p{ margin: 2px 0 0; color: var(--text-dim); font-size: 13.5px; }
+  .badge{
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--accent);
+    border: 1px solid var(--accent-dim);
+    background: var(--accent-soft);
+    padding: 5px 10px;
+    border-radius: 6px;
+    white-space: nowrap;
+    align-self: flex-start;
+  }
+
+  .grid-2{ display:grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px){ .grid-2{ grid-template-columns: 1fr; } }
+
+  .panel{
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+  .panel h2{
+    font-family: var(--font-display);
+    font-size: 14px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text);
+    margin: 0 0 4px;
+  }
+  .panel .hint{ color: var(--text-dim); font-size: 12.5px; margin: 0 0 16px; }
+
+  .tabs{ display:flex; gap: 4px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 8px; padding: 3px; margin-bottom: 14px; }
+  .tab-btn{
+    flex:1; padding: 7px 10px; border: none; background: transparent; color: var(--text-dim);
+    font-family: var(--font-body); font-size: 12.5px; font-weight: 600; border-radius: 6px; cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .tab-btn.active{ background: var(--accent); color: #1b1409; }
+
+  .dropzone{
+    border: 1.5px dashed var(--border);
+    border-radius: 8px;
+    padding: 22px 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    background: var(--panel-alt);
+  }
+  .dropzone:hover, .dropzone.drag{ border-color: var(--accent); background: var(--accent-soft); }
+  .dropzone input{ display:none; }
+  .dropzone .dz-label{ font-size: 13px; color: var(--text-dim); }
+  .dropzone .dz-label b{ color: var(--text); }
+  .dropzone .dz-sub{ font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); margin-top: 4px; }
+  .file-loaded{
+    display:flex; align-items:center; justify-content:space-between; gap: 10px;
+    font-family: var(--font-mono); font-size: 12px; color: var(--success);
+    background: var(--success-soft); border: 1px solid var(--success); border-radius: 8px; padding: 10px 12px; margin-top: 10px;
+  }
+  .file-loaded button{ background:none; border:none; color: var(--text-dim); cursor:pointer; font-size: 12px; text-decoration: underline; font-family: var(--font-body); }
+
+  textarea{
+    width: 100%; min-height: 120px; resize: vertical;
+    background: var(--panel-alt); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-family: var(--font-mono); font-size: 12.5px; padding: 12px;
+  }
+  textarea:focus, select:focus, input:focus{ outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .controls-row{ display:flex; gap: 16px; flex-wrap: wrap; margin: 18px 0; }
+  .field{ flex: 1; min-width: 200px; }
+  .field label{ display:block; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); margin-bottom: 6px; }
+  select{
+    width: 100%; background: var(--panel-alt); border: 1px solid var(--border); color: var(--text);
+    padding: 9px 10px; border-radius: 7px; font-family: var(--font-body); font-size: 13px;
+  }
+  .toggle-pair{ display:flex; border: 1px solid var(--border); border-radius: 7px; overflow:hidden; }
+  .toggle-pair button{
+    flex:1; padding: 9px 10px; background: var(--panel-alt); color: var(--text-dim); border:none; cursor:pointer;
+    font-family: var(--font-body); font-size: 13px; font-weight: 500; border-right: 1px solid var(--border);
+  }
+  .toggle-pair button:last-child{ border-right:none; }
+  .toggle-pair button.active{ background: var(--accent); color: #1b1409; font-weight: 600; }
+
+  .btn-primary{
+    background: var(--accent); color: #1b1409; border: none; padding: 12px 22px;
+    font-family: var(--font-body); font-weight: 600; font-size: 14px; border-radius: 8px; cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.15s;
+  }
+  .btn-primary:hover:not(:disabled){ box-shadow: 0 0 0 3px var(--accent-soft); }
+  .btn-primary:disabled{ background: var(--panel-alt); color: var(--text-faint); cursor: not-allowed; }
+  .btn-secondary{
+    background: transparent; border: 1px solid var(--border); color: var(--text);
+    padding: 11px 18px; border-radius: 8px; font-family: var(--font-body); font-size: 13.5px; font-weight: 500; cursor: pointer;
+  }
+  .btn-secondary:hover{ border-color: var(--text-dim); }
+
+  section.stage{ margin-top: 30px; }
+  .stage-title{
+    font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.06em;
+    font-size: 13px; color: var(--text-dim); margin: 0 0 12px; display:flex; align-items:center; gap: 8px;
+  }
+  .stage-title::before{ content:""; width: 6px; height: 6px; background: var(--accent); border-radius: 50%; }
+
+  table{ width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th{
+    text-align: left; font-family: var(--font-body); font-weight: 600; text-transform: uppercase; font-size: 10.5px;
+    letter-spacing: 0.04em; color: var(--text-dim); padding: 9px 10px; border-bottom: 1px solid var(--border);
+  }
+  td{ padding: 9px 10px; border-bottom: 1px solid var(--border-soft); font-family: var(--font-mono); color: var(--text); }
+  tr:last-child td{ border-bottom: none; }
+  .id-list{ display:flex; flex-wrap:wrap; gap: 5px; }
+  .id-chip{ background: var(--panel-alt); border: 1px solid var(--border); border-radius: 5px; padding: 2px 7px; font-size: 11.5px; }
+  .id-chip.master{ border-color: var(--accent); color: var(--accent); }
+  .id-chip.unmatched{ border-color: var(--danger); color: var(--danger); }
+
+  .merge-glyph{ display:inline-flex; align-items:center; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); }
+
+  .summary-strip{ display:grid; grid-template-columns: repeat(3,1fr); gap: 14px; margin-bottom: 20px; }
+  @media (max-width: 620px){ .summary-strip{ grid-template-columns: 1fr; } }
+  .stat{ background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+  .stat .num{ font-family: var(--font-display); font-size: 30px; font-weight: 600; }
+  .stat .num.ok{ color: var(--success); }
+  .stat .num.warn{ color: var(--danger); }
+  .stat .lbl{ font-size: 11.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }
+
+  .unmatched-panel{ border-color: var(--danger); }
+  .unmatched-panel h2{ color: var(--danger); }
+
+  .empty-note{ color: var(--text-faint); font-size: 12.5px; font-style: italic; padding: 10px 2px; }
+
+  footer{ margin-top: 48px; color: var(--text-faint); font-size: 11.5px; font-family: var(--font-mono); border-top: 1px solid var(--border); padding-top: 16px; }
+  footer a{ color: var(--text-dim); }
+
+  .table-scroll{ overflow-x:auto; }
+  .flex-between{ display:flex; align-items:center; justify-content:space-between; gap: 12px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brand">
+      <svg class="glyph" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="8" cy="8" r="4" fill="#5b6472"/>
+        <circle cx="8" cy="32" r="4" fill="#5b6472"/>
+        <circle cx="8" cy="20" r="4" fill="#8a93a3"/>
+        <path d="M12 8H20C24 8 26 20 30 20" stroke="#5b6472" stroke-width="2" fill="none"/>
+        <path d="M12 32H20C24 32 26 20 30 20" stroke="#5b6472" stroke-width="2" fill="none"/>
+        <path d="M12 20H30" stroke="#8a93a3" stroke-width="2"/>
+        <circle cx="32" cy="20" r="6" fill="#f5a623"/>
+      </svg>
+      <div>
+        <h1>Mergeboard</h1>
+        <p>Trip → TRM consolidation for FNV / GRO ops</p>
+      </div>
+    </div>
+    <span class="badge" id="statusBadge">AWAITING INPUT</span>
+  </header>
+
+  <div class="grid-2">
+    <div class="panel">
+      <h2>Trip Groups</h2>
+      <p class="hint">Trips on the same row / line are merged together.</p>
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="file" id="tabFileBtn">Excel Upload</button>
+        <button class="tab-btn" data-tab="paste" id="tabPasteBtn">Paste Text</button>
+      </div>
+
+      <div id="tabFile">
+        <label class="dropzone" id="groupDropzone">
+          <input type="file" id="groupFileInput" accept=".xlsx,.xls,.csv">
+          <div class="dz-label"><b>Click to upload</b> or drag file here</div>
+          <div class="dz-sub">.xlsx / .xls / .csv — one merge group per row</div>
+        </label>
+        <div id="groupFileLoaded"></div>
+      </div>
+
+      <div id="tabPaste" style="display:none;">
+        <textarea id="groupPasteInput" placeholder="9755148, 9756051, 9756669&#10;9755093, 9755277&#10;Che_124_Korattur, che_132_saidapet"></textarea>
+        <p class="hint" style="margin-top:8px;">One merge group per line. Separate identifiers with a comma or tab.</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>FNV GRO Merge — Reference File</h2>
+      <p class="hint">One sheet per city (sheet name = city). Used to resolve TrmId / SoId.</p>
+      <label class="dropzone" id="refDropzone">
+        <input type="file" id="refFileInput" accept=".xlsx,.xls">
+        <div class="dz-label"><b>Click to upload</b> or drag file here</div>
+        <div class="dz-sub">.xlsx — CustomerName, TripID, TrmId, SoId per city sheet</div>
+      </label>
+      <div id="refFileLoaded"></div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top: 18px;">
+    <div class="controls-row" style="margin: 0;">
+      <div class="field">
+        <label for="citySelect">City</label>
+        <select id="citySelect" disabled><option>Upload reference file first</option></select>
+      </div>
+      <div class="field">
+        <label>Identifier type</label>
+        <div class="toggle-pair">
+          <button class="active" id="idTripBtn">Trip ID</button>
+          <button id="idCustomerBtn">Customer Name</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="stage" id="previewStage" style="display:none;">
+    <div class="flex-between">
+      <h3 class="stage-title">Parsed merge groups</h3>
+    </div>
+    <div class="panel table-scroll">
+      <table id="previewTable">
+        <thead><tr><th>#</th><th>Identifiers in group</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div style="margin-top: 18px; text-align:center;">
+      <button class="btn-primary" id="processBtn" disabled>Process merge groups</button>
+    </div>
+  </section>
+
+  <section class="stage" id="resultsStage" style="display:none;">
+    <h3 class="stage-title">Results</h3>
+    <div class="summary-strip">
+      <div class="stat"><div class="num" id="statGroups">0</div><div class="lbl">Groups processed</div></div>
+      <div class="stat"><div class="num ok" id="statSoIds">0</div><div class="lbl">SoIds merged</div></div>
+      <div class="stat"><div class="num warn" id="statUnmatched">0</div><div class="lbl">Unmatched identifiers</div></div>
+    </div>
+
+    <div class="panel table-scroll">
+      <div class="flex-between" style="margin-bottom: 12px;">
+        <h2 style="margin:0;">Merge Preview</h2>
+        <button class="btn-secondary" id="downloadBtn">Download Excel</button>
+      </div>
+      <table id="mergeResultTable">
+        <thead><tr><th>#</th><th>Group</th><th>Master trip</th><th>Master TrmId</th><th>SoIds mapped</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="panel unmatched-panel table-scroll" id="unmatchedPanel" style="margin-top: 18px; display:none;">
+      <h2>Unmatched identifiers</h2>
+      <p class="hint">Not found in the selected city's sheet — excluded from the output file.</p>
+      <table id="unmatchedTable">
+        <thead><tr><th>#</th><th>Group</th><th>Identifier</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    Matching is case-insensitive and whitespace-trimmed. If two trips in a group tie on SoId count, the first one listed is used as master. No data leaves your browser — all parsing happens client-side.
+  </footer>
+</div>
+
+<script>
+(function(){
+  let referenceData = {};      // { cityName: [ {CustomerName, TripID, TrmId, SoId} ... ] }
+  let cityNames = [];
+  let tripGroups = [];         // [ ["id1","id2"], ... ]
+  let identifierType = 'trip'; // 'trip' | 'customer'
+  let mergeResults = [];       // computed on process
+  let unmatchedList = [];
+
+  const $ = (id) => document.getElementById(id);
+  const statusBadge = $('statusBadge');
+
+  function setStatus(){
+    const hasGroups = tripGroups.length > 0;
+    const hasRef = cityNames.length > 0;
+    if(hasGroups && hasRef){ statusBadge.textContent = 'READY TO PROCESS'; statusBadge.style.color='var(--success)'; statusBadge.style.borderColor='var(--success)'; statusBadge.style.background='var(--success-soft)'; }
+    else { statusBadge.textContent = 'AWAITING INPUT'; statusBadge.style.color='var(--accent)'; statusBadge.style.borderColor='var(--accent-dim)'; statusBadge.style.background='var(--accent-soft)'; }
+    $('processBtn').disabled = !(hasGroups && hasRef);
+  }
+
+  // ---------- Tabs (file vs paste) ----------
+  $('tabFileBtn').addEventListener('click', () => switchTab('file'));
+  $('tabPasteBtn').addEventListener('click', () => switchTab('paste'));
+  function switchTab(tab){
+    $('tabFileBtn').classList.toggle('active', tab==='file');
+    $('tabPasteBtn').classList.toggle('active', tab==='paste');
+    $('tabFile').style.display = tab==='file' ? '' : 'none';
+    $('tabPaste').style.display = tab==='paste' ? '' : 'none';
+  }
+
+  // ---------- Identifier type toggle ----------
+  $('idTripBtn').addEventListener('click', () => setIdType('trip'));
+  $('idCustomerBtn').addEventListener('click', () => setIdType('customer'));
+  function setIdType(type){
+    identifierType = type;
+    $('idTripBtn').classList.toggle('active', type==='trip');
+    $('idCustomerBtn').classList.toggle('active', type==='customer');
+  }
+
+  // ---------- Drag/drop wiring ----------
+  function wireDropzone(zoneId, inputId, onFile){
+    const zone = $(zoneId), input = $(inputId);
+    zone.addEventListener('click', () => input.click());
+    input.addEventListener('change', (e) => { if(e.target.files[0]) onFile(e.target.files[0]); });
+    ['dragover','dragenter'].forEach(ev => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('drag'); }));
+    ['dragleave','drop'].forEach(ev => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.remove('drag'); }));
+    zone.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if(f) onFile(f); });
+  }
+
+  function norm(v){ return (v===undefined || v===null) ? '' : String(v).trim().toLowerCase(); }
+
+  // ---------- Trip group file parsing ----------
+  wireDropzone('groupDropzone','groupFileInput', (file) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const wb = XLSX.read(e.target.result, {type:'binary'});
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, {header:1, raw:false, defval:''});
+      tripGroups = rows
+        .map(r => r.map(c => String(c).trim()).filter(c => c.length))
+        .filter(r => r.length >= 1);
+      $('groupFileLoaded').innerHTML = `<div class="file-loaded"><span>✓ ${escapeHtml(file.name)} — ${tripGroups.length} groups parsed</span><button id="clearGroupFile">clear</button></div>`;
+      $('clearGroupFile').addEventListener('click', () => { tripGroups = []; $('groupFileLoaded').innerHTML=''; $('groupFileInput').value=''; renderPreview(); setStatus(); });
+      renderPreview();
+      setStatus();
+    };
+    reader.readAsBinaryString(file);
+  });
+
+  // ---------- Trip group paste parsing ----------
+  $('groupPasteInput').addEventListener('input', (e) => {
+    const text = e.target.value;
+    tripGroups = text.split('\n')
+      .map(line => line.split(/[,\t]/).map(s => s.trim()).filter(s => s.length))
+      .filter(group => group.length >= 1);
+    renderPreview();
+    setStatus();
+  });
+
+  // ---------- Reference file parsing ----------
+  wireDropzone('refDropzone','refFileInput', (file) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const wb = XLSX.read(e.target.result, {type:'binary'});
+      referenceData = {};
+      cityNames = [];
+      wb.SheetNames.forEach(sheetName => {
+        const sheet = wb.Sheets[sheetName];
+        const json = XLSX.utils.sheet_to_json(sheet, {raw:true, defval:''});
+        if(json.length === 0) return;
+        // normalize keys we care about, tolerating minor header variance
+        const rows = json.map(r => {
+          const keyMap = {};
+          Object.keys(r).forEach(k => keyMap[k.toLowerCase().replace(/[\s_]/g,'')] = k);
+          const tripKey = keyMap['tripid'];
+          const trmKey = keyMap['trmid'];
+          const soKey = keyMap['soid'];
+          const custKey = keyMap['customername'];
+          return {
+            TripID: tripKey ? String(r[tripKey]).trim() : '',
+            TrmId: trmKey ? String(r[trmKey]).trim() : '',
+            SoId: soKey ? String(r[soKey]).trim() : '',
+            CustomerName: custKey ? String(r[custKey]).trim() : ''
+          };
+        }).filter(r => r.TripID || r.CustomerName);
+        if(rows.length){
+          referenceData[sheetName] = rows;
+          cityNames.push(sheetName);
+        }
+      });
+      $('refFileLoaded').innerHTML = `<div class="file-loaded"><span>✓ ${escapeHtml(file.name)} — ${cityNames.length} cities loaded</span><button id="clearRefFile">clear</button></div>`;
+      $('clearRefFile').addEventListener('click', () => { referenceData={}; cityNames=[]; $('refFileLoaded').innerHTML=''; $('refFileInput').value=''; populateCitySelect(); setStatus(); });
+      populateCitySelect();
+      setStatus();
+    };
+    reader.readAsBinaryString(file);
+  });
+
+  function populateCitySelect(){
+    const sel = $('citySelect');
+    if(cityNames.length === 0){
+      sel.innerHTML = '<option>Upload reference file first</option>';
+      sel.disabled = true;
+      return;
+    }
+    sel.disabled = false;
+    sel.innerHTML = cityNames.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  }
+
+  // ---------- Preview ----------
+  function renderPreview(){
+    const stage = $('previewStage');
+    const tbody = document.querySelector('#previewTable tbody');
+    if(tripGroups.length === 0){ stage.style.display = 'none'; return; }
+    stage.style.display = '';
+    tbody.innerHTML = tripGroups.map((g, i) => `
+      <tr><td>${i+1}</td><td><div class="id-list">${g.map(id => `<span class="id-chip">${escapeHtml(id)}</span>`).join('')}</div></td></tr>
+    `).join('');
+  }
+
+  // ---------- Processing ----------
+  $('processBtn').addEventListener('click', processGroups);
+
+  function processGroups(){
+    const city = $('citySelect').value;
+    const rows = referenceData[city] || [];
+    mergeResults = [];
+    unmatchedList = [];
+
+    tripGroups.forEach((group, gIdx) => {
+      // resolve each identifier to its matching rows in the reference sheet
+      const trips = []; // { id, rows: [...] }
+      group.forEach(id => {
+        const idNorm = norm(id);
+        const matches = rows.filter(r =>
+          identifierType === 'trip' ? norm(r.TripID) === idNorm : norm(r.CustomerName) === idNorm
+        );
+        if(matches.length === 0){
+          unmatchedList.push({ group: gIdx+1, identifier: id });
+        } else {
+          trips.push({ id, rows: matches });
+        }
+      });
+
+      if(trips.length === 0) return; // whole group unmatched
+
+      // master = trip with most SoId rows (ties -> first encountered)
+      let master = trips[0];
+      trips.forEach(t => { if(t.rows.length > master.rows.length) master = t; });
+
+      const masterTrmId = master.rows[0].TrmId;
+      const allSoIds = [];
+      trips.forEach(t => t.rows.forEach(r => { if(r.SoId) allSoIds.push(r.SoId); }));
+
+      mergeResults.push({
+        groupIndex: gIdx+1,
+        identifiers: group,
+        masterId: master.id,
+        masterTrmId,
+        soIds: allSoIds
+      });
+    });
+
+    renderResults();
+  }
+
+  function renderResults(){
+    $('resultsStage').style.display = '';
+    const totalSoIds = mergeResults.reduce((sum, r) => sum + r.soIds.length, 0);
+    $('statGroups').textContent = mergeResults.length;
+    $('statSoIds').textContent = totalSoIds;
+    $('statUnmatched').textContent = unmatchedList.length;
+
+    const tbody = document.querySelector('#mergeResultTable tbody');
+    if(mergeResults.length === 0){
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-note">No groups matched in this city / identifier type.</div></td></tr>`;
+    } else {
+      tbody.innerHTML = mergeResults.map(r => `
+        <tr>
+          <td>${r.groupIndex}</td>
+          <td><div class="id-list">${r.identifiers.map(id => `<span class="id-chip ${norm(id)===norm(r.masterId) ? 'master':''}">${escapeHtml(id)}</span>`).join('')}</div></td>
+          <td>${escapeHtml(r.masterId)}</td>
+          <td>${escapeHtml(r.masterTrmId)}</td>
+          <td><span class="merge-glyph">${r.identifiers.length}→1 · ${r.soIds.length} SoIds</span></td>
+        </tr>
+      `).join('');
+    }
+
+    const unmatchedPanel = $('unmatchedPanel');
+    const uBody = document.querySelector('#unmatchedTable tbody');
+    if(unmatchedList.length === 0){
+      unmatchedPanel.style.display = 'none';
+    } else {
+      unmatchedPanel.style.display = '';
+      uBody.innerHTML = unmatchedList.map((u,i) => `
+        <tr><td>${i+1}</td><td>${u.group}</td><td><span class="id-chip unmatched">${escapeHtml(u.identifier)}</span></td></tr>
+      `).join('');
+    }
+  }
+
+  // ---------- Download ----------
+  $('downloadBtn').addEventListener('click', () => {
+    if(mergeResults.length === 0) return;
+    const outRows = [];
+    mergeResults.forEach(r => r.soIds.forEach(soId => outRows.push({ SoId: soId, TrmId: r.masterTrmId })));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(outRows, {header:['SoId','TrmId']});
+    XLSX.utils.book_append_sheet(wb, ws, 'Merged Output');
+
+    if(unmatchedList.length){
+      const uRows = unmatchedList.map(u => ({ Group: u.group, Identifier: u.identifier }));
+      const uws = XLSX.utils.json_to_sheet(uRows, {header:['Group','Identifier']});
+      XLSX.utils.book_append_sheet(wb, uws, 'Unmatched');
+    }
+
+    XLSX.writeFile(wb, `trip_merge_output_${new Date().toISOString().slice(0,10)}.xlsx`);
+  });
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  setStatus();
+})();
+</script>
+</body>
+</html>
